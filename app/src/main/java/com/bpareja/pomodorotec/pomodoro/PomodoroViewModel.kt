@@ -5,7 +5,13 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.LinearGradient
+import android.graphics.Shader
+import android.graphics.Typeface
 import android.graphics.Color
 import android.media.RingtoneManager
 import android.os.CountDownTimer
@@ -41,7 +47,7 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
     private val context = getApplication<Application>().applicationContext
 
     // Estados observables (LiveData)
-    private val _timeLeft = MutableLiveData("25:00") // Tiempo mostrado en UI
+    private val _timeLeft = MutableLiveData("00:10") // Tiempo mostrado en UI
     val timeLeft: LiveData<String> = _timeLeft
 
     private val _isRunning = MutableLiveData(false) // Estado del timer
@@ -59,17 +65,17 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
     // Variables de control del timer
     private var countDownTimer: CountDownTimer? = null
 
-    private var totalTimeInMillis: Long = 25 * 60 * 1000L // Tiempo total (25 min)
-    private var timeRemainingInMillis: Long = 25 * 60 * 1000L // Tiempo inicial para FOCUS
+    private var totalTimeInMillis: Long = 10 * 1000L // Tiempo total (10 segundos)
+    private var timeRemainingInMillis: Long =10 * 1000L  // Tiempo inicial para FOCUS
 
     // ----------- FUNCIONES PRINCIPALES ------------
 
     fun startFocusSession() {
         countDownTimer?.cancel()
         _currentPhase.value = Phase.FOCUS
-        timeRemainingInMillis = 25 * 60 * 1000L
+        timeRemainingInMillis = 10 * 1000L
         totalTimeInMillis = timeRemainingInMillis
-        _timeLeft.value = "25:00"
+        _timeLeft.value = "00:10"
         _progress.value = 0f
         _isSkipBreakButtonVisible.value = false
         showNotification("Inicio de Concentración", "La sesión de concentración ha comenzado.")
@@ -78,9 +84,9 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
 
     private fun startBreakSession() {
         _currentPhase.value = Phase.BREAK
-        timeRemainingInMillis = 5 * 60 * 1000L
+        timeRemainingInMillis = 5 * 1000L
         totalTimeInMillis = timeRemainingInMillis
-        _timeLeft.value = "05:00"
+        _timeLeft.value = "00:05"
         _progress.value = 0f
         _isSkipBreakButtonVisible.value = true
         showNotification("Inicio de Descanso", "La sesión de descanso ha comenzado.")
@@ -141,9 +147,9 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
         countDownTimer?.cancel()
         _isRunning.value = false
         _currentPhase.value = Phase.FOCUS
-        timeRemainingInMillis = 25 * 60 * 1000L
+        timeRemainingInMillis = 10 * 1000L
         totalTimeInMillis = timeRemainingInMillis
-        _timeLeft.value = "25:00"
+        _timeLeft.value = "00:10"
         _progress.value = 0f
         _isSkipBreakButtonVisible.value = false
         // Actualizar widget aquí también si quieres
@@ -157,7 +163,7 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
         val prefs = context.getSharedPreferences("pomodoro_prefs", Context.MODE_PRIVATE)
         prefs.edit().apply {
             putString("phase", _currentPhase.value?.let { if (it == Phase.FOCUS) "Concentración" else "Descanso" } ?: "Concentración")
-            putString("timeLeft", _timeLeft.value ?: "25:00")
+            putString("timeLeft", _timeLeft.value ?: "00:10")
             putInt("progress", ((1f - (timeRemainingInMillis.toFloat() / totalTimeInMillis.toFloat())) * 100).toInt())
             apply()
         }
@@ -172,6 +178,99 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
 
     // ----------------- NOTIFICACIÓN AVANZADA ------------------------
 
+    // Ilustración propia para la notificación, sin recursos externos.
+    private fun createNotificationArtwork(isFocus: Boolean, duration: String): Bitmap {
+        val bitmap = Bitmap.createBitmap(720, 360, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val startColor = Color.parseColor(if (isFocus) "#4C1D95" else "#065F46")
+        val endColor = Color.parseColor(if (isFocus) "#8B5CF6" else "#14B8A6")
+        paint.shader = LinearGradient(0f, 0f, 720f, 360f,
+            startColor, endColor, Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, 720f, 360f, paint)
+        paint.shader = null
+
+        paint.color = Color.argb(20, 255, 255, 255)
+        canvas.drawCircle(680f, 0f, 170f, paint)
+        canvas.drawCircle(36f, 360f, 120f, paint)
+        paint.color = Color.argb(46, 255, 255, 255)
+        canvas.drawRoundRect(44f, 40f, 250f, 86f, 23f, 23f, paint)
+
+        fun drawText(text: String, x: Float, y: Float, size: Float,
+                     bold: Boolean = false, color: Int = Color.WHITE) {
+            paint.style = Paint.Style.FILL
+            paint.color = color
+            paint.textSize = size
+            paint.typeface = Typeface.create("sans-serif", if (bold) Typeface.BOLD else Typeface.NORMAL)
+            canvas.drawText(text, x, y, paint)
+        }
+        drawText(if (isFocus) "MODO FOCUS" else "MODO PAUSA", 66f, 70f, 22f, true)
+        drawText(if (isFocus) "¡A concentrarse!" else "¡Buen trabajo!", 44f, 140f, 42f, true)
+        drawText(duration, 44f, 232f, 78f, true)
+        drawText(if (isFocus) "Una meta a la vez." else "Respira y recarga energías.",
+            44f, 290f, 23f, false, Color.parseColor(if (isFocus) "#EDE9FE" else "#D1FAE5"))
+
+        drawPhaseSymbol(canvas, 562f, 182f, isFocus)
+        return bitmap
+    }
+
+    // Icono gráfico independiente para la vista contraída.
+    private fun createPhaseIcon(isFocus: Boolean): Bitmap {
+        val bitmap = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.color = Color.parseColor(if (isFocus) "#6D28D9" else "#047857")
+        canvas.drawRoundRect(0f, 0f, 192f, 192f, 36f, 36f, paint)
+        drawPhaseSymbol(canvas, 96f, 96f, isFocus)
+        return bitmap
+    }
+
+    private fun drawPhaseSymbol(canvas: Canvas, cx: Float, cy: Float, isFocus: Boolean) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.color = Color.argb(42, 255, 255, 255)
+        canvas.drawCircle(cx, cy, 86f, paint)
+        paint.color = Color.WHITE
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 7f
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeJoin = Paint.Join.ROUND
+        if (isFocus) {
+            canvas.drawCircle(cx, cy, 64f, paint)
+            canvas.drawCircle(cx, cy, 40f, paint)
+            paint.style = Paint.Style.FILL
+            canvas.drawCircle(cx, cy, 14f, paint)
+            paint.style = Paint.Style.STROKE
+            paint.color = Color.parseColor("#FDE68A")
+            paint.strokeWidth = 9f
+            canvas.drawLine(cx, cy, cx + 64f, cy - 64f, paint)
+            canvas.drawLine(cx + 64f, cy - 64f, cx + 38f, cy - 60f, paint)
+            canvas.drawLine(cx + 64f, cy - 64f, cx + 60f, cy - 38f, paint)
+        } else {
+            val cup = Path().apply {
+                moveTo(cx - 60f, cy - 16f)
+                lineTo(cx + 38f, cy - 16f)
+                lineTo(cx + 38f, cy + 24f)
+                quadTo(cx + 38f, cy + 60f, cx - 11f, cy + 60f)
+                quadTo(cx - 60f, cy + 60f, cx - 60f, cy + 24f)
+                close()
+                moveTo(cx + 38f, cy - 12f)
+                lineTo(cx + 52f, cy - 12f)
+                quadTo(cx + 78f, cy - 12f, cx + 70f, cy + 14f)
+                quadTo(cx + 64f, cy + 30f, cx + 38f, cy + 30f)
+                moveTo(cx - 74f, cy + 74f)
+                lineTo(cx + 56f, cy + 74f)
+            }
+            canvas.drawPath(cup, paint)
+            for (x in listOf(-36f, -8f, 20f)) {
+                val steam = Path().apply {
+                    moveTo(cx + x, cy - 30f)
+                    quadTo(cx + x - 12f, cy - 46f, cx + x, cy - 62f)
+                }
+                canvas.drawPath(steam, paint)
+            }
+        }
+    }
+
     private fun showNotification(title: String, message: String) {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
@@ -181,24 +280,23 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
         )
 
         val customTitle = when (_currentPhase.value) {
-            Phase.FOCUS -> "🎯 ¡Tiempo de Concentración!"
-            Phase.BREAK -> "☕ ¡Momento de Descanso!"
+            Phase.FOCUS -> "🎯 ¡Activa tu concentración!"
+            Phase.BREAK -> "🌿 ¡Buen trabajo!"
             else -> title
         }
-        val formattedTime = _timeLeft.value?.let { if (it != "00:00") it else "Finalizado" } ?: "25:00"
+        val formattedTime = _timeLeft.value?.let { if (it != "00:00") it else "Finalizado" } ?: "00:10"
         val customMessage = when (_currentPhase.value) {
-            Phase.FOCUS -> "⏰ Restan $formattedTime\n💪 ¡Mantén el enfoque!"
-            Phase.BREAK -> "⏰ Restan $formattedTime\n🧘‍♂️ ¡Relájate unos minutos!"
+            Phase.FOCUS -> "Es momento de avanzar hacia tus metas."
+            Phase.BREAK -> "Es momento de recuperar energías."
             else -> message
         }
-        val bigImage = BitmapFactory.decodeResource(
-            context.resources,
-            if (_currentPhase.value == Phase.FOCUS) R.drawable.focus_image
-            else R.drawable.break_image
-        )
-        val style = NotificationCompat.BigPictureStyle().bigPicture(bigImage)
+        val isFocus = _currentPhase.value == Phase.FOCUS
+        val bigImage = createNotificationArtwork(isFocus, formattedTime)
+        val style = NotificationCompat.BigPictureStyle()
+            .bigPicture(bigImage)
+            .setSummaryText(customMessage)
 
-        val notificationColor = if (_currentPhase.value == Phase.FOCUS) Color.rgb(178, 34, 34) else Color.rgb(46, 139, 87)
+        val notificationColor = if (_currentPhase.value == Phase.FOCUS) Color.rgb(124, 77, 255) else Color.rgb(0, 137, 123)
 
         val vibrationPattern = if (_currentPhase.value == Phase.FOCUS)
             longArrayOf(0, 100, 100, 100)
@@ -226,43 +324,37 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
             context, 4, endIntent, PendingIntent.FLAG_IMMUTABLE
         )
 
-        val progress = ((timeRemainingInMillis * 100) / totalTimeInMillis).toInt()
-
         val builder = NotificationCompat.Builder(context, MainActivity.CHANNEL_ID)
             .setSmallIcon(
                 if (_currentPhase.value == Phase.FOCUS) R.drawable.baseline_center_focus_strong_24
                 else R.drawable.baseline_free_breakfast_24
             )
+            .setLargeIcon(createPhaseIcon(isFocus))
             .setContentTitle(customTitle)
             .setContentText(customMessage)
+            .setSubText(if (_currentPhase.value == Phase.FOCUS) "Modo concentración" else "Pausa saludable")
             .setStyle(style)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
             .setColor(notificationColor)
-            .setColorized(true)
             .setLights(notificationColor, 1000, 1000)
             .setVibrate(vibrationPattern)
-            .setProgress(100, progress, false)
             .setSound(
                 RingtoneManager.getDefaultUri(
                     if (_currentPhase.value == Phase.FOCUS) RingtoneManager.TYPE_RINGTONE
                     else RingtoneManager.TYPE_NOTIFICATION
                 )
             )
-            // Botones
-            .addAction(R.drawable.baseline_pause_circle_24, "Pausar", pausePendingIntent)
-            .addAction(R.drawable.ic_resume, "Reanudar", resumePendingIntent)
-            .addAction(R.drawable.ic_stop, "Terminar", endPendingIntent)
-
+        // Priorizar el acceso a saltar el descanso en esta fase.
         if (_currentPhase.value == Phase.BREAK) {
-            builder.addAction(
-                R.drawable.ic_skip,
-                "Saltar Descanso",
-                skipPendingIntent
-            )
+            builder.addAction(R.drawable.ic_skip, "Saltar pausa", skipPendingIntent)
         }
+        builder
+            .addAction(R.drawable.baseline_pause_circle_24, "Pausar", pausePendingIntent)
+            .addAction(R.drawable.ic_resume, "Continuar", resumePendingIntent)
+            .addAction(R.drawable.ic_stop, "Finalizar", endPendingIntent)
 
         with(NotificationManagerCompat.from(context)) {
             if (ActivityCompat.checkSelfPermission(
